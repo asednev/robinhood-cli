@@ -97,7 +97,7 @@ func TestPortfolioSnapshotSynthetic(t *testing.T) {
 				m["results"].([]any)[0].(map[string]any)["quantity"] = "2"
 			}
 		}},
-		{name: "excess basis precision ignored", wantLots: 2, mutate: func(p string, m map[string]any, _ int) {
+		{name: "excess basis precision", wantErr: true, mutate: func(p string, m map[string]any, _ int) {
 			if strings.HasPrefix(p, "/tax_lots/") {
 				m["results"].([]any)[0].(map[string]any)["tax_cost_basis"] = "1.0000000000000000001"
 			}
@@ -107,7 +107,7 @@ func TestPortfolioSnapshotSynthetic(t *testing.T) {
 				m["results"].([]any)[0].(map[string]any)["quantity"] = "1.2500000000000000001"
 			}
 		}},
-		{name: "malformed basis ignored", wantLots: 2, mutate: func(p string, m map[string]any, _ int) {
+		{name: "malformed basis", wantErr: true, mutate: func(p string, m map[string]any, _ int) {
 			if strings.HasPrefix(p, "/tax_lots/") {
 				m["results"].([]any)[0].(map[string]any)["tax_cost_basis"] = map[string]any{"unexpected": true}
 			}
@@ -132,7 +132,7 @@ func TestPortfolioSnapshotSynthetic(t *testing.T) {
 				m["results"].([]any)[1].(map[string]any)["open_date"] = nil
 			}
 		}},
-		{name: "missing basis ignored", wantLots: 2, mutate: func(p string, m map[string]any, _ int) {
+		{name: "missing basis", wantErr: true, mutate: func(p string, m map[string]any, _ int) {
 			if strings.HasPrefix(p, "/tax_lots/") {
 				delete(m["results"].([]any)[0].(map[string]any), "tax_cost_basis")
 			}
@@ -297,10 +297,12 @@ func TestPortfolioSnapshotSynthetic(t *testing.T) {
 					a["open_lot_id"] = "one"
 					a["quantity"] = "1.25"
 					a["quantity_available"] = "0.25"
+					a["book_cost_basis"] = "51.123"
 					a["tax_cost_basis"] = "51.123"
 					a["open_date"] = "2025-01-02"
 					b["open_lot_id"] = "two"
 					b["quantity"] = "0.25"
+					b["book_cost_basis"] = nil
 					b["tax_cost_basis"] = nil
 					b["open_date"] = "2024-06-07"
 					m = page(a, b)
@@ -345,7 +347,7 @@ func TestPortfolioSnapshotSynthetic(t *testing.T) {
 			if len(snapshot.Lots) != tc.wantLots || !snapshot.WriteEligible {
 				t.Fatalf("unexpected snapshot: %+v", snapshot)
 			}
-			if snapshot.Lots[0].Quantity != "1.25" || snapshot.Lots[0].OpenDate == nil || *snapshot.Lots[0].OpenDate != "2025-01-02" || snapshot.Lots[0].TaxCostBasis != nil || snapshot.Lots[0].BasisCurrency != nil || snapshot.Lots[1].Quantity != "0.25" || snapshot.Lots[1].TaxCostBasis != nil {
+			if snapshot.Lots[0].Quantity != "1.25" || snapshot.Lots[0].OpenDate == nil || *snapshot.Lots[0].OpenDate != "2025-01-02" || snapshot.Lots[0].BookCostBasis == nil || *snapshot.Lots[0].BookCostBasis != "51.123" || snapshot.Lots[0].TaxCostBasis == nil || *snapshot.Lots[0].TaxCostBasis != "51.123" || snapshot.Lots[0].BasisCurrency != nil || snapshot.Lots[1].Quantity != "0.25" || snapshot.Lots[1].BookCostBasis != nil || snapshot.Lots[1].TaxCostBasis != nil {
 				t.Fatal("lot mapping failed")
 			}
 			if tc.name == "unknown date" {
@@ -357,6 +359,95 @@ func TestPortfolioSnapshotSynthetic(t *testing.T) {
 			}
 			if tc.name == "explicit USD" && (snapshot.Lots[1].BasisCurrency == nil || *snapshot.Lots[1].BasisCurrency != "USD") {
 				t.Fatal("USD currency not retained")
+			}
+		})
+	}
+}
+
+func TestPortfolioLotBasis(t *testing.T) {
+	str := func(s string) *string { return &s }
+	type basisCase struct {
+		name, row        string // row holds the raw basis members of one lot
+		book, tax, money *string
+		wantErr          bool
+		secret           string
+	}
+	cases := []basisCase{
+		{name: "equal", row: `"book_cost_basis":"512.25","tax_cost_basis":"512.25"`, book: str("512.25"), tax: str("512.25")},
+		{name: "differing", row: `"book_cost_basis":"300.15","tax_cost_basis":"341.65"`, book: str("300.15"), tax: str("341.65")},
+		{name: "exact text", row: `"book_cost_basis":"0300.1500","tax_cost_basis":"341.650000000000000001"`, book: str("0300.1500"), tax: str("341.650000000000000001")},
+		{name: "null book", row: `"book_cost_basis":null,"tax_cost_basis":"341.65"`, tax: str("341.65")},
+		{name: "null tax", row: `"book_cost_basis":"300.15","tax_cost_basis":null`, book: str("300.15")},
+		{name: "both null", row: `"book_cost_basis":null,"tax_cost_basis":null`},
+		{name: "zero", row: `"book_cost_basis":"0","tax_cost_basis":"0.00"`, book: str("0"), tax: str("0.00")},
+		{name: "absent book", row: `"tax_cost_basis":"341.65"`, wantErr: true, secret: "341.65"},
+		{name: "absent tax", row: `"book_cost_basis":"300.15"`, wantErr: true, secret: "300.15"},
+		{name: "USD book currency", row: `"book_cost_basis":"512.25","tax_cost_basis":"512.25","book_cost_basis_currency":"USD"`, book: str("512.25"), tax: str("512.25"), money: str("USD")},
+		{name: "null book currency", row: `"book_cost_basis":"512.25","tax_cost_basis":"512.25","book_cost_basis_currency":null`, book: str("512.25"), tax: str("512.25")},
+		{name: "foreign book currency", row: `"book_cost_basis":"512.25","tax_cost_basis":"512.25","book_cost_basis_currency":"EUR"`, wantErr: true, secret: "EUR"},
+	}
+	for _, bad := range []struct{ name, raw, secret string }{
+		{"number", `512.25`, "512.25"},
+		{"empty", `""`, ""},
+		{"negative", `"-512.25"`, "512.25"},
+		{"exponent", `"5.1225e2"`, "5.1225"},
+		{"19 fractional digits", `"512.2500000000000000001"`, "512.25"},
+		{"10^20", `"100000000000000000000"`, "100000000000000000000"},
+	} {
+		cases = append(cases,
+			basisCase{name: bad.name + " book", row: `"book_cost_basis":` + bad.raw + `,"tax_cost_basis":"341.65"`, wantErr: true, secret: bad.secret},
+			basisCase{name: bad.name + " tax", row: `"book_cost_basis":"300.15","tax_cost_basis":` + bad.raw, wantErr: true, secret: bad.secret},
+		)
+	}
+	same := func(a, b *string) bool { return a == b || (a != nil && b != nil && *a == *b) }
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/accounts/":
+					fmt.Fprint(w, `{"results":[{"account_number":"001","url":"https://api.robinhood.com/accounts/001/","brokerage_account_type":"individual","state":"active","management_type":"self_directed","affiliate":"rhf","type":"cash","deactivated":false,"has_futures_account":false,"advisory_account_variant":null}],"next":null}`)
+				case "/positions/":
+					fmt.Fprint(w, `{"results":[{"account_number":"001","account":"https://api.robinhood.com/accounts/001/","instrument":"https://api.robinhood.com/instruments/abc/","quantity":"1"}],"next":null}`)
+				case "/options/positions/":
+					fmt.Fprint(w, `{"results":[],"next":null}`)
+				case "/portfolios/001/":
+					fmt.Fprint(w, `{"account":"https://api.robinhood.com/accounts/001/","market_value":"1"}`)
+				case "/instruments/abc/":
+					fmt.Fprint(w, `{"id":"abc","symbol":"ACME","type":"stock"}`)
+				case "/tax_lots/open/001/abc/":
+					fmt.Fprintf(w, `{"results":[{"account_number":"001","instrument_id":"abc","open_lot_id":"one","quantity":"1","open_date":"2025-01-02",%s}],"next":null}`, tc.row)
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+					w.WriteHeader(500)
+				}
+			}))
+			defer server.Close()
+			dir := t.TempDir()
+			if err := saveSession(sessionPath(dir, "default"), Session{AccessToken: "fixture"}); err != nil {
+				t.Fatal(err)
+			}
+			c, err := NewPortfolioConnection("default", dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			target, _ := url.Parse(server.URL)
+			c.auth.Client.client.Transport = rewriteTransport{target: target, base: http.DefaultTransport}
+			snapshot, err := c.Snapshot(context.Background(), "001")
+			if tc.wantErr {
+				if err == nil || cliError(err).Code != ErrorIncompleteSnapshot || snapshot.WriteEligible || len(snapshot.Lots) != 0 {
+					t.Fatalf("invalid basis accepted: %v", err)
+				}
+				if tc.secret != "" && strings.Contains(fmt.Sprintf("%v %+v", err, cliError(err)), tc.secret) {
+					t.Fatal("error contains the reported value")
+				}
+				return
+			}
+			if err != nil || len(snapshot.Lots) != 1 || !snapshot.WriteEligible {
+				t.Fatalf("snapshot failed: %v", err)
+			}
+			lot := snapshot.Lots[0]
+			if lot.Symbol != "ACME" || !same(lot.BookCostBasis, tc.book) || !same(lot.TaxCostBasis, tc.tax) || !same(lot.BasisCurrency, tc.money) {
+				t.Fatal("basis mapping failed")
 			}
 		})
 	}
@@ -530,6 +621,7 @@ func TestPortfolioSharedSessionTwoAccountIsolation(t *testing.T) {
 			row["instrument_id"] = "shared"
 			row["open_lot_id"] = "lot-" + n
 			row["quantity"] = "1"
+			row["book_cost_basis"] = "2"
 			row["tax_cost_basis"] = "2"
 			row["open_date"] = "2025-01-01"
 			page(row)

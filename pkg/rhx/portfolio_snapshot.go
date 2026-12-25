@@ -14,11 +14,12 @@ import (
 )
 
 // PortfolioLot contains broker-reported values, never inferred from prices.
-// TaxCostBasis is nil while broker basis is unqualified. OpenDate may be nil when
-// the broker reports null. A nil currency means none was reported.
+// BookCostBasis and TaxCostBasis are the exact reported strings and may differ.
+// They and OpenDate are nil when the broker reports null. A nil currency means
+// none was reported.
 type PortfolioLot struct {
-	ID, Symbol, Quantity                  string
-	OpenDate, TaxCostBasis, BasisCurrency *string
+	ID, Symbol, Quantity                                 string
+	OpenDate, BookCostBasis, TaxCostBasis, BasisCurrency *string
 }
 
 // PortfolioSnapshot is an observation, not a transactional broker snapshot.
@@ -71,6 +72,16 @@ func optionalString(m map[string]any, k string) (*string, bool) {
 		return nil, false
 	}
 	return &s, true
+}
+func optionalDecimal(m map[string]any, k string) (*string, bool) {
+	s, ok := optionalString(m, k)
+	if !ok || s == nil {
+		return nil, ok
+	}
+	if _, valid := exactDecimal(*s); !valid {
+		return nil, false
+	}
+	return s, true
 }
 func accountOwned(row map[string]any, account string) bool {
 	n, ok := requiredString(row, "account_number")
@@ -207,8 +218,13 @@ func (c *PortfolioConnection) snapshotLocked(ctx context.Context, account string
 					return PortfolioSnapshot{}, incomplete()
 				}
 			}
+			book, bok := optionalDecimal(row, "book_cost_basis")
+			tax, tok := optionalDecimal(row, "tax_cost_basis")
+			if !bok || !tok {
+				return PortfolioSnapshot{}, incomplete()
+			}
 			var currency *string
-			for _, key := range []string{"basis_currency", "tax_cost_basis_currency", "currency"} {
+			for _, key := range []string{"basis_currency", "book_cost_basis_currency", "tax_cost_basis_currency", "currency"} {
 				if raw, exists := row[key]; exists && raw != nil {
 					s, ok := raw.(string)
 					if !ok || s != "USD" {
@@ -217,7 +233,7 @@ func (c *PortfolioConnection) snapshotLocked(ctx context.Context, account string
 					currency = &s
 				}
 			}
-			lots = append(lots, PortfolioLot{ID: lotID, Symbol: symbol, Quantity: qty, OpenDate: date, BasisCurrency: currency})
+			lots = append(lots, PortfolioLot{ID: lotID, Symbol: symbol, Quantity: qty, OpenDate: date, BookCostBasis: book, TaxCostBasis: tax, BasisCurrency: currency})
 		}
 		if sum.Cmp(pos.qty) != 0 {
 			return PortfolioSnapshot{}, incomplete()
