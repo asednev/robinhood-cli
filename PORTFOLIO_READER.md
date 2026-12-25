@@ -1,6 +1,6 @@
 # Experimental portfolio reader for Portfolio Pilot
 
-This reader is for synthetic development and read-only qualification. `PortfolioSnapshot.WriteEligible` is true only after the reader's completeness checks succeed; it does not authorize a real import. Broker basis is unqualified and remains null. Live ETF-lot and genuinely empty-account cases remain unobserved, and real imports require separate qualification and authorization. The API's web endpoints and response schemas are not a published stable contract. Account and instrument classifications below are conservative provisional assumptions; unknown shapes fail.
+This reader is for synthetic development and read-only qualification. `PortfolioSnapshot.WriteEligible` is true only after the reader's completeness checks succeed; it does not authorize a real import. Broker book and tax basis are returned as reported; their meaning is not independently qualified. Live ETF-lot and genuinely empty-account cases remain unobserved, and real imports require separate qualification and authorization. The API's web endpoints and response schemas are not a published stable contract. Account and instrument classifications below are conservative provisional assumptions; unknown shapes fail.
 
 ## API
 
@@ -14,7 +14,7 @@ Account eligibility is shared by `Snapshot` and the [cash reader](CASH_READER.md
 
 Each lot must report the exact `account_number` and `instrument_id`; if account or instrument URL references are present, they must match too. Position and options rows retain their separate ownership checks.
 
-`PortfolioLot.Quantity` maps the broker's full `quantity`, including reserved shares, not `quantity_available`. `OpenDate` maps `open_date`; explicit null becomes nil, while a missing or malformed date fails. `TaxCostBasis` is always nil: raw `tax_cost_basis` is ignored regardless of its presence or value. No basis is derived from average price, cost per share, orders, or arithmetic. `BasisCurrency` is nil when no recognized currency is supplied; pp applies its USD default. Recognized explicit currency fields are `basis_currency`, `tax_cost_basis_currency`, and `currency`; a non-USD or malformed value fails. Their precise broker schema and the meaning of absent currency require qualification. Exact nonnegative quantities are limited to fewer than 10^20 and at most 18 fractional digits. `ObservedAt` is the UTC completion time; pp would use its UTC date as the observation date.
+`PortfolioLot.Quantity` maps the broker's full `quantity`, including reserved shares, not `quantity_available`. `OpenDate` maps `open_date`; explicit null becomes nil, while a missing or malformed date fails. `BookCostBasis` and `TaxCostBasis` map `book_cost_basis` and `tax_cost_basis`. Both keys must be present: explicit null becomes nil, and any other value must be a decimal string within the limits below, returned exactly as reported. A missing key, non-string, empty string, negative, exponent or over-precise value fails without naming the value. Zero is a known value, and the two may differ. No basis is derived from average price, cost per share, orders, or arithmetic. `BasisCurrency` is nil when no recognized currency is supplied; pp applies its USD default. Recognized explicit currency fields are `basis_currency`, `book_cost_basis_currency`, `tax_cost_basis_currency`, and `currency`; a non-USD or malformed value fails. Their precise broker schema and the meaning of absent currency require qualification. Exact nonnegative quantities and basis values are limited to fewer than 10^20 and at most 18 fractional digits. `ObservedAt` is the UTC completion time; pp would use its UTC date as the observation date.
 
 ## Local joint development
 
@@ -29,6 +29,6 @@ Run `go work init` with that independent directory as the working directory, the
 
 ## Qualification needed
 
-- Broker-basis verification is deferred; the first delivery keeps basis null.
+- Broker-basis verification is deferred; the reader reports book and tax basis without verifying what they mean.
 - Establish complete enumeration of nonzero securities for each permitted account/product configuration, exact account and instrument classification fields, portfolio valuation semantics, currency representation and empty-account behavior. The prior read-only sample is bounded evidence for one account, not general coverage.
 - Complete joint pp/rhx tests and standalone verification. Independently qualify coverage and obtain required authorization before real imports.
