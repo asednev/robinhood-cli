@@ -139,11 +139,7 @@ func (c *PortfolioConnection) Snapshot(ctx context.Context, account string) (Por
 	return result, nil
 }
 func (c *PortfolioConnection) snapshotLocked(ctx context.Context, account string) (PortfolioSnapshot, error) {
-	accounts, err := c.portfolioPages(ctx, "/accounts/", url.Values{"default_to_all_accounts": {"true"}})
-	if err != nil {
-		return PortfolioSnapshot{}, err
-	}
-	if _, err := eligiblePortfolioAccount(accounts, account); err != nil {
+	if err := c.requireAccountLocked(ctx, account); err != nil {
 		return PortfolioSnapshot{}, err
 	}
 	first, err := c.inventory(ctx, account)
@@ -166,14 +162,13 @@ func (c *PortfolioConnection) snapshotLocked(ctx context.Context, account string
 	lots := []PortfolioLot{}
 	seen := map[string]bool{}
 	for _, pos := range first {
-		detail, err := c.portfolioObject(ctx, "/instruments/"+pos.id+"/")
+		detail, symbol, err := c.instrument(ctx, pos.id)
 		if err != nil {
 			return PortfolioSnapshot{}, err
 		}
-		id, iok := requiredString(detail, "id")
-		symbol, sok := requiredString(detail, "symbol")
+		id := pos.id
 		typ, tok := requiredString(detail, "type")
-		if !iok || id != pos.id || !sok || !tok || (typ != "stock" && typ != "etp") {
+		if !tok || (typ != "stock" && typ != "etp") {
 			return PortfolioSnapshot{}, incomplete()
 		}
 		if typ == "etp" {
@@ -252,6 +247,20 @@ func (c *PortfolioConnection) snapshotLocked(ctx context.Context, account string
 		}
 	}
 	return PortfolioSnapshot{Lots: lots, ObservedAt: time.Now().UTC(), WriteEligible: true}, nil
+}
+
+// instrument reads one instrument, requiring the one asked for and its symbol.
+func (c *PortfolioConnection) instrument(ctx context.Context, id string) (map[string]any, string, error) {
+	detail, err := c.portfolioObject(ctx, "/instruments/"+id+"/")
+	if err != nil {
+		return nil, "", err
+	}
+	got, iok := requiredString(detail, "id")
+	symbol, sok := requiredString(detail, "symbol")
+	if !iok || got != id || !sok {
+		return nil, "", incomplete()
+	}
+	return detail, symbol, nil
 }
 
 type portfolioPosition struct {
@@ -339,6 +348,11 @@ func (c *PortfolioConnection) portfolioObject(ctx context.Context, path string) 
 		return nil, ctx.Err()
 	}
 	if err != nil || len(data) >= 4<<20 {
+		return nil, incomplete()
+	}
+	// An order that states a key twice, such as its fee, contradicts itself, and
+	// a decoder would silently keep one of the two.
+	if strings.HasPrefix(path, "/orders/") && !uniqueJSON(data) {
 		return nil, incomplete()
 	}
 	var obj map[string]any

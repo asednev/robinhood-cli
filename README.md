@@ -50,6 +50,8 @@ For the experimental Portfolio Pilot reader, see [Portfolio reader](PORTFOLIO_RE
 
 For account-bound cash reads through the Go library, see [Account cash reader](CASH_READER.md).
 
+For account-bound reads of past sales through the Go library, see [Account sales reader](SALES_READER.md).
+
 For budgeted market-data reads through the Go library, see [Quote reader](QUOTE_READER.md).
 
 ## Authentication

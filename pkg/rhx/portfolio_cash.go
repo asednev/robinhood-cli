@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 )
@@ -35,13 +34,10 @@ func (c *PortfolioConnection) Cash(ctx context.Context, account string) (CashObs
 		if err := c.refreshSessionLocked(ctx); err != nil {
 			return err
 		}
-		rows, err := c.portfolioPages(ctx, "/accounts/", url.Values{"default_to_all_accounts": {"true"}})
-		if err != nil {
+		if err := c.requireAccountLocked(ctx, account); err != nil {
 			return err
 		}
-		if _, err = eligiblePortfolioAccount(rows, account); err != nil {
-			return err
-		}
+		var err error
 		result, err = c.cashLocked(ctx, account)
 		return err
 	})
