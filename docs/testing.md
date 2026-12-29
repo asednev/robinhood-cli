@@ -20,7 +20,7 @@ node npm/scripts/build-native.cjs
 
 ## Test Layout
 
-- `pkg/rhx/*_test.go`: parser, safety, authentication, session locking, portfolio snapshots, and signing behavior.
+- `pkg/rhx/*_test.go`: parser, safety, authentication, session locking, portfolio snapshot, cash and sales reads, and signing behavior.
 - `npm/test/*.test.cjs`: npm launcher target resolution and native-binary execution behavior.
 
 ## Notes

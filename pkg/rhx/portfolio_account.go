@@ -1,5 +1,21 @@
 package rhx
 
+import (
+	"context"
+	"net/url"
+)
+
+// requireAccountLocked lists the login's accounts and requires the requested
+// one to be supported.
+func (c *PortfolioConnection) requireAccountLocked(ctx context.Context, account string) error {
+	rows, err := c.portfolioPages(ctx, "/accounts/", url.Values{"default_to_all_accounts": {"true"}})
+	if err != nil {
+		return err
+	}
+	_, err = eligiblePortfolioAccount(rows, account)
+	return err
+}
+
 // eligiblePortfolioAccount selects exactly the requested supported account.
 func eligiblePortfolioAccount(accounts []map[string]any, account string) (map[string]any, error) {
 	var selected map[string]any
