@@ -30,7 +30,7 @@ When all of an order's executions fall inside the period, the order's amount is
 `executed_notional` minus `fees`, shared by shares across its executions so that
 the parts add up to it exactly. Otherwise each execution inside the period is
 its price times its shares, rounded to the cent, minus its own `fees`. Only
-`fees` is subtracted; whether it already includes `cat_fees` is not yet
+`fees` is subtracted, and either way `executed_notional` must be in USD; whether it already includes `cat_fees` is not yet
 confirmed.
 
 ## What fails

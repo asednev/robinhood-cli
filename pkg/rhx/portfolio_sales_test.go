@@ -1,8 +1,7 @@
 package rhx
 
-// Intent: tasks.md 2.1 and the robinhood-brokerage spec of the approved
-// portfolio history change. Field names and formats follow the read-only check
-// of the order list; every symbol, account and amount is invented.
+// Field names and formats follow the read-only check of the order list; every
+// symbol, account and amount is invented.
 
 import (
 	"context"
@@ -48,15 +47,13 @@ func sellOrder(id, instrument, filled, notional, fees string, fills ...any) json
 type salesBroker struct {
 	orderPages [][]any
 	// status overrides the response of a path.
-	status   map[string]int
-	raw      string // replaces the first order page
-	requests []string
+	status map[string]int
+	raw    string // replaces the first order page
 }
 
 func (b *salesBroker) sales(t *testing.T) ([]Sale, error) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b.requests = append(b.requests, r.URL.Path)
 		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer fixture" {
 			t.Error("unexpected method or authorization")
 		}
@@ -215,6 +212,8 @@ func TestSalesRefusesUnusableData(t *testing.T) {
 		add("missing notional "+key, good, func(_, _, m jsonObject) { delete(m, key) })
 		add("malformed notional "+key, good, func(_, _, m jsonObject) { m[key] = "1e2" })
 	}
+	add("missing partial currency", partial, func(_, _, m jsonObject) { delete(m, "currency_code") })
+	add("foreign partial currency", partial, func(_, _, m jsonObject) { m["currency_code"] = "EUR" })
 	add("another account's order", good, func(o, _, _ jsonObject) { o["account"] = robinhoodAPIBase + "/accounts/TEST002/" })
 	add("another account's buy", good, func(o, _, _ jsonObject) {
 		o["side"], o["account"] = "buy", robinhoodAPIBase+"/accounts/TEST002/"

@@ -142,16 +142,17 @@ func orderSales(order map[string]any, since, until time.Time) ([]Sale, bool) {
 	if len(inside) == 0 {
 		return nil, true
 	}
+	// The order states its currency only here, and execution prices are in it too.
+	money, mok := order["executed_notional"].(map[string]any)
+	currency, cok := requiredString(money, "currency_code")
+	if !mok || !cok || currency != "USD" {
+		return nil, false
+	}
 	sales := make([]Sale, len(inside))
 	if len(inside) == len(rows) {
-		money, ok := order["executed_notional"].(map[string]any)
-		if !ok {
-			return nil, false
-		}
-		currency, cok := requiredString(money, "currency_code")
 		notional, nok := reportedCents(money, "amount")
 		fees, fok := reportedCents(order, "fees")
-		if !cok || currency != "USD" || !nok || !fok || notional.Cmp(fees) < 0 {
+		if !nok || !fok || notional.Cmp(fees) < 0 {
 			return nil, false
 		}
 		net := new(big.Rat).Sub(notional, fees)
